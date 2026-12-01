@@ -35,6 +35,7 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -43,6 +44,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.json.XML;
 import org.json.XMLParserConfiguration;
+import org.json.XMLXsiTypeConverter;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -1071,7 +1073,65 @@ public class XMLConfigurationTest {
 
         Util.compareActualVsExpectedJsonObjects(jsonObject, expetedJsonObject);
     }
-    
+
+    @Test
+    public void testMaxNestingDepthIsSet() {
+        XMLParserConfiguration xmlParserConfiguration = XMLParserConfiguration.ORIGINAL;
+
+        assertEquals(xmlParserConfiguration.getMaxNestingDepth(), XMLParserConfiguration.DEFAULT_MAXIMUM_NESTING_DEPTH);
+
+        xmlParserConfiguration = xmlParserConfiguration.withMaxNestingDepth(42);
+
+        assertEquals(xmlParserConfiguration.getMaxNestingDepth(), 42);
+
+        xmlParserConfiguration = xmlParserConfiguration.withMaxNestingDepth(0);
+
+        assertEquals(xmlParserConfiguration.getMaxNestingDepth(), 0);
+
+        xmlParserConfiguration = xmlParserConfiguration.withMaxNestingDepth(-31415926);
+
+        assertEquals(xmlParserConfiguration.getMaxNestingDepth(), XMLParserConfiguration.UNDEFINED_MAXIMUM_NESTING_DEPTH);
+
+        xmlParserConfiguration = xmlParserConfiguration.withMaxNestingDepth(Integer.MIN_VALUE);
+
+        assertEquals(xmlParserConfiguration.getMaxNestingDepth(), XMLParserConfiguration.UNDEFINED_MAXIMUM_NESTING_DEPTH);
+    }
+
+    /**
+     * A configured maximum nesting depth must be kept when the configuration
+     * is further customized, since every with*() call copies the configuration.
+     */
+    @Test
+    public void testMaxNestingDepthIsKeptByOtherConfigurationChanges() {
+        final XMLParserConfiguration depth42 = XMLParserConfiguration.ORIGINAL.withMaxNestingDepth(42);
+
+        assertEquals(42, depth42.withKeepStrings(true).getMaxNestingDepth());
+        assertEquals(42, depth42.withcDataTagName("altContent").getMaxNestingDepth());
+        assertEquals(42, depth42.withConvertNilAttributeToNull(true).getMaxNestingDepth());
+        assertEquals(42, depth42.withXsiTypeMap(new HashMap<String, XMLXsiTypeConverter<?>>()).getMaxNestingDepth());
+        assertEquals(42, depth42.withForceList(new HashSet<String>()).getMaxNestingDepth());
+
+        final XMLParserConfiguration chained = depth42
+            .withKeepStrings(true)
+            .withcDataTagName("altContent")
+            .withConvertNilAttributeToNull(true)
+            .withXsiTypeMap(new HashMap<String, XMLXsiTypeConverter<?>>())
+            .withForceList(new HashSet<String>());
+        assertEquals(42, chained.getMaxNestingDepth());
+
+        assertEquals(XMLParserConfiguration.DEFAULT_MAXIMUM_NESTING_DEPTH,
+            XMLParserConfiguration.KEEP_STRINGS.getMaxNestingDepth());
+
+        final String wayTooLongMalformedXML = new String(new char[6000]).replace("\0", "<a>");
+        try {
+            XML.toJSONObject(wayTooLongMalformedXML, chained);
+            fail("Expecting a JSONException");
+        } catch (JSONException e) {
+            assertTrue("Wrong throwable thrown: not expecting message <" + e.getMessage() + ">",
+                e.getMessage().startsWith("Maximum nesting depth of 42 reached"));
+        }
+    }
+
     /**
      * Convenience method, given an input string and expected result,
      * convert to JSONObject and compare actual to expected result.

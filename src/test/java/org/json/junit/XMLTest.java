@@ -1069,4 +1069,129 @@ public class XMLTest {
             fail("Expected to be unable to modify the config");
         } catch (Exception ignored) { }
     }
+
+    @Test
+    public void testMaxNestingDepthOf42IsRespected() {
+        final String wayTooLongMalformedXML = new String(new char[6000]).replace("\0", "<a>");
+
+        final int maxNestingDepth = 42;
+
+        try {
+            XML.toJSONObject(wayTooLongMalformedXML, XMLParserConfiguration.ORIGINAL.withMaxNestingDepth(maxNestingDepth));
+
+            fail("Expecting a JSONException");
+        } catch (JSONException e) {
+            assertTrue("Wrong throwable thrown: not expecting message <" + e.getMessage() + ">",
+                e.getMessage().startsWith("Maximum nesting depth of " + maxNestingDepth));
+        }
+    }
+
+    @Test
+    public void testMaxNestingDepthIsRespectedWithValidXML() {
+        final String perfectlyFineXML = "<Test>\n" +
+            "  <employee>\n" +
+            "    <name>sonoo</name>\n" +
+            "    <salary>56000</salary>\n" +
+            "    <married>true</married>\n" +
+            "  </employee>\n" +
+            "</Test>\n";
+
+        final int maxNestingDepth = 1;
+
+        try {
+            XML.toJSONObject(perfectlyFineXML, XMLParserConfiguration.ORIGINAL.withMaxNestingDepth(maxNestingDepth));
+
+            fail("Expecting a JSONException");
+        } catch (JSONException e) {
+            assertTrue("Wrong throwable thrown: not expecting message <" + e.getMessage() + ">",
+                e.getMessage().startsWith("Maximum nesting depth of " + maxNestingDepth));
+        }
+    }
+
+    @Test
+    public void testMaxNestingDepthWithValidFittingXML() {
+        final String perfectlyFineXML = "<Test>\n" +
+            "  <employee>\n" +
+            "    <name>sonoo</name>\n" +
+            "    <salary>56000</salary>\n" +
+            "    <married>true</married>\n" +
+            "  </employee>\n" +
+            "</Test>\n";
+
+        final int maxNestingDepth = 3;
+
+        try {
+            XML.toJSONObject(perfectlyFineXML, XMLParserConfiguration.ORIGINAL.withMaxNestingDepth(maxNestingDepth));
+        } catch (JSONException e) {
+            e.printStackTrace();
+            fail("XML document should be parsed as its maximum depth fits the maxNestingDepth " +
+                "parameter of the XMLParserConfiguration used");
+        }
+    }
+
+    /**
+     * Deeply nested XML parsed without an explicit configuration must be
+     * stopped by the default maximum nesting depth instead of recursing
+     * until the stack overflows.
+     */
+    @Test
+    public void testDefaultMaxNestingDepthIsRespected() {
+        final String wayTooLongMalformedXML = new String(new char[6000]).replace("\0", "<a>");
+
+        Throwable thrown = Util.runWithLargeStack("XML.toJSONObject(String)", new Runnable() {
+            @Override
+            public void run() {
+                XML.toJSONObject(wayTooLongMalformedXML);
+            }
+        });
+
+        assertDefaultMaxNestingDepthExceeded(thrown);
+    }
+
+    /**
+     * The default maximum nesting depth also applies when keeping strings.
+     */
+    @Test
+    public void testDefaultMaxNestingDepthIsRespectedWithKeepStrings() {
+        final String wayTooLongMalformedXML = new String(new char[6000]).replace("\0", "<a>");
+
+        Throwable thrown = Util.runWithLargeStack("XML.toJSONObject(String, boolean)", new Runnable() {
+            @Override
+            public void run() {
+                XML.toJSONObject(wayTooLongMalformedXML, true);
+            }
+        });
+
+        assertDefaultMaxNestingDepthExceeded(thrown);
+    }
+
+    /**
+     * The default maximum nesting depth also applies when reading from a Reader.
+     */
+    @Test
+    public void testDefaultMaxNestingDepthIsRespectedWithReader() {
+        final String wayTooLongMalformedXML = new String(new char[6000]).replace("\0", "<a>");
+
+        Throwable thrown = Util.runWithLargeStack("XML.toJSONObject(Reader)", new Runnable() {
+            @Override
+            public void run() {
+                XML.toJSONObject(new StringReader(wayTooLongMalformedXML));
+            }
+        });
+
+        assertDefaultMaxNestingDepthExceeded(thrown);
+    }
+
+    /**
+     * Asserts that the parse was stopped by the default maximum nesting depth.
+     * @param thrown the Throwable thrown by the parse, or null if none
+     */
+    private static void assertDefaultMaxNestingDepthExceeded(Throwable thrown) {
+        if (thrown == null) {
+            fail("Expecting a JSONException");
+        }
+        assertTrue("Wrong throwable thrown: " + thrown, thrown instanceof JSONException);
+        assertTrue("Wrong throwable thrown: not expecting message <" + thrown.getMessage() + ">",
+            thrown.getMessage().startsWith("Maximum nesting depth of 512 reached"));
+    }
 }

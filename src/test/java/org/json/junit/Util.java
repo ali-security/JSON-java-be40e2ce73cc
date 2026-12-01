@@ -117,4 +117,36 @@ public class Util {
             );
         }
     }
+
+    /**
+     * Runs a task on a dedicated thread with a large (8 MiB) stack and waits
+     * for it to finish. Parsing deeply nested input up to the default maximum
+     * nesting depth needs more stack than the small stack the test JVM may be
+     * started with, so such tests run the parse here to make sure it is the
+     * depth guard, and not a StackOverflowError, that stops the parser.
+     * @param name the name of the thread
+     * @param task the code to run
+     * @return the Throwable thrown by the task, or null if it completed normally
+     */
+    public static Throwable runWithLargeStack(final String name, final Runnable task) {
+        final Throwable[] thrown = new Throwable[1];
+        Thread thread = new Thread(null, new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    task.run();
+                } catch (Throwable t) {
+                    thrown[0] = t;
+                }
+            }
+        }, name, 8L * 1024 * 1024);
+        thread.start();
+        try {
+            thread.join();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while waiting for thread " + name, e);
+        }
+        return thrown[0];
+    }
 }
